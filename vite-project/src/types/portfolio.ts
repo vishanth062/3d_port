@@ -73,3 +73,33 @@ export interface ProfileData {
   resumeUrl: string;
   socials: SocialLink[];
 }
+
+/** One plucked note. Times are in seconds at the song's `baseBpm`. */
+export interface NoteEvent {
+  time: number;
+  /** 1 = high e, 6 = low E. */
+  string: number;
+  fret: number;
+  duration: number;
+  chord: string;
+}
+
+export interface SongCredit {
+  label: string;
+  value: string;
+}
+
+export interface Song {
+  /** Shown on the player; the real name is only in `credits`. */
+  title: string;
+  key: string;
+  baseBpm: number;
+  beatsPerBar: number;
+  /** Loop length in seconds at `baseBpm`. */
+  length: number;
+  notes: NoteEvent[];
+  credits: SongCredit[];
+}
+
+/** Frets from low E to high e; null is a muted string. */
+export type ChordShape = (number | null)[];

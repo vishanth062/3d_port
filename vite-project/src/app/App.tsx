@@ -9,6 +9,7 @@ import { Education } from '@/sections/Education/Education';
 import { Experience } from '@/sections/Experience/Experience';
 import { Foundations } from '@/sections/Foundations/Foundations';
 import { Hero } from '@/sections/Hero/Hero';
+import { Music } from '@/sections/Music/Music';
 import { Projects } from '@/sections/Projects/Projects';
 import { Skills } from '@/sections/Skills/Skills';
 import { ThreeScene } from '@/three/components/ThreeScene';
@@ -26,10 +27,7 @@ function AppShell() {
     const startScene = () => setMountScene(true);
     const ric = (
       window as Window & {
-        requestIdleCallback?: (
-          cb: () => void,
-          opts?: { timeout: number },
-        ) => number;
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
         cancelIdleCallback?: (id: number) => void;
       }
     ).requestIdleCallback;
@@ -45,9 +43,8 @@ function AppShell() {
     }, 900);
 
     return () => {
-      const cic = (
-        window as Window & { cancelIdleCallback?: (id: number) => void }
-      ).cancelIdleCallback;
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
       if (idleId !== undefined && typeof cic === 'function') {
         cic(idleId);
       }
@@ -77,6 +74,7 @@ function AppShell() {
           <Skills />
           <Education />
           <Foundations />
+          <Music />
           <Contact />
         </main>
         <Footer />

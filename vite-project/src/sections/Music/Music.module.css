@@ -1,0 +1,196 @@
+.music {
+  border-top: 1px solid var(--color-border);
+}
+
+.player {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.frame {
+  width: min(100%, 23rem);
+  aspect-ratio: 9 / 16;
+  margin-inline: auto;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: #0a1919;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bigPlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  /* Below the first note, above the chord card. */
+  padding: 0 0 46%;
+  border: 0;
+  background: rgba(5, 6, 9, 0.35);
+  cursor: pointer;
+}
+
+.bigPlay:focus-visible {
+  outline-offset: -4px;
+}
+
+.bigPlay svg {
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 1rem;
+  border-radius: 50%;
+  background: var(--color-amber);
+  fill: #2a1500;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.bigPlay:hover svg {
+  transform: scale(1.06);
+}
+
+.controls {
+  display: grid;
+  align-content: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.tempo {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.tempo span {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.tempo output {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo input {
+  width: 100%;
+  min-height: 1.75rem;
+  margin: 0;
+  accent-color: var(--color-amber);
+  cursor: pointer;
+}
+
+.reveal {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  pointer-events: auto;
+}
+
+.reveal summary {
+  padding: var(--space-2) 0;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.reveal dl {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+}
+
+.reveal dd {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.dialog {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #000;
+  color: var(--color-text);
+  overflow: hidden;
+}
+
+.dialog[open] {
+  display: grid;
+  place-items: center;
+}
+
+.dialog .stage {
+  width: 100vw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.dialog.portrait .stage {
+  width: min(100vw, calc(100dvh * 9 / 16));
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+
+.dialog .bigPlay {
+  padding-bottom: 27dvh;
+}
+
+.overlay .shape {
+  display: none;
+}
+
+.overlay {
+  position: absolute;
+  right: max(var(--space-4), env(safe-area-inset-right));
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  left: max(var(--space-4), env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: rgba(8, 10, 15, 0.94);
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.idle {
+  cursor: none;
+}
+
+.idle .overlay {
+  opacity: 0;
+}
+
+@media (min-width: 720px) {
+  .player {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+}
+
+/* With room beside the 9:16 frame, keep the controls off the picture. */
+@media (min-aspect-ratio: 11/10) {
+  .overlay {
+    left: auto;
+    grid-template-columns: 11rem;
+  }
+
+  .overlay .shape {
+    display: inline-flex;
+  }
+}
