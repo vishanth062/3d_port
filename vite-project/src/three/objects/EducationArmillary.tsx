@@ -2,11 +2,8 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useScrollJourney } from '@/context/ScrollJourneyContext';
-import {
-  createArmillaryEmissiveTexture,
-  createArmillaryRingTexture,
-  createArmillarySphereTexture,
-} from '@/three/utils/createPlanetTexture';
+import { bakedTexture } from '@/three/utils/bakedTexture';
+import { createArmillaryEmissiveTexture } from '@/three/utils/createPlanetTexture';
 
 interface EducationArmillaryProps {
   reducedMotion: boolean;
@@ -19,11 +16,16 @@ const BLUE_DARK = '#0b1f3a';
 const BLUE_LIT = '#3b82c4';
 const PURPLE = '#c084fc';
 
-function OrbitalDrone({
-  accent = ORANGE,
-}: {
-  accent?: string;
-}) {
+/** Tiles the brushed-metal strip around a torus. */
+function bakedRingTexture(name: string) {
+  const texture = bakedTexture(name);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(4, 1);
+  return texture;
+}
+
+function OrbitalDrone({ accent = ORANGE }: { accent?: string }) {
   return (
     <group>
       <mesh>
@@ -49,10 +51,7 @@ function OrbitalDrone({
       {[0, 1, 2, 3].map((i) => {
         const a = (i / 4) * Math.PI * 2;
         return (
-          <mesh
-            key={i}
-            position={[Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0]}
-          >
+          <mesh key={i} position={[Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0]}>
             <boxGeometry args={[0.05, 0.05, 0.08]} />
             <meshStandardMaterial
               color={COPPER_BRIGHT}
@@ -85,11 +84,7 @@ function RingStation() {
       </mesh>
       <mesh position={[0, 0.28, 0]}>
         <boxGeometry args={[0.35, 0.18, 0.45]} />
-        <meshStandardMaterial
-          color={COPPER_BRIGHT}
-          metalness={0.88}
-          roughness={0.25}
-        />
+        <meshStandardMaterial color={COPPER_BRIGHT} metalness={0.88} roughness={0.25} />
       </mesh>
       {/* Blue sensor panels */}
       <mesh position={[0.32, 0.05, 0.1]} rotation={[0, 0, 0.2]}>
@@ -146,12 +141,7 @@ function RingStation() {
           blending={THREE.AdditiveBlending}
         />
       </mesh>
-      <pointLight
-        position={[0, 0, -0.7]}
-        color={PURPLE}
-        intensity={2.4}
-        distance={6}
-      />
+      <pointLight position={[0, 0, -0.7]} color={PURPLE} intensity={2.4} distance={6} />
       <pointLight
         position={[0, -0.1, -0.45]}
         color={ORANGE}
@@ -173,13 +163,12 @@ export function EducationArmillary({ reducedMotion }: EducationArmillaryProps) {
   const stationRef = useRef<THREE.Group>(null);
   const { station, progress } = useScrollJourney();
 
-  const active =
-    station === 'education' || (progress > 0.72 && progress < 0.92);
+  const active = station === 'education' || (progress > 0.72 && progress < 0.92);
 
-  const sphereMap = useMemo(() => createArmillarySphereTexture(1024), []);
+  const sphereMap = useMemo(() => bakedTexture('armillary-sphere'), []);
   const emissiveMap = useMemo(() => createArmillaryEmissiveTexture(512), []);
-  const copperMap = useMemo(() => createArmillaryRingTexture('gold'), []);
-  const blueMap = useMemo(() => createArmillaryRingTexture('blue'), []);
+  const copperMap = useMemo(() => bakedRingTexture('armillary-gold'), []);
+  const blueMap = useMemo(() => bakedRingTexture('armillary-blue'), []);
 
   const drones = useMemo(
     () =>
@@ -230,23 +219,14 @@ export function EducationArmillary({ reducedMotion }: EducationArmillaryProps) {
 
   return (
     <group ref={rootRef} position={[4.4, 1.85, -80]}>
-      <pointLight
-        color="#38bdf8"
-        intensity={active ? 3.6 : 1.8}
-        distance={18}
-      />
+      <pointLight color="#38bdf8" intensity={active ? 3.6 : 1.8} distance={18} />
       <pointLight
         position={[3, 2, 2]}
         color={COPPER_BRIGHT}
         intensity={active ? 1.6 : 0.8}
         distance={12}
       />
-      <pointLight
-        position={[-2, -1, 3]}
-        color={PURPLE}
-        intensity={0.7}
-        distance={10}
-      />
+      <pointLight position={[-2, -1, 3]} color={PURPLE} intensity={0.7} distance={10} />
 
       {/* Holographic hex-grid sphere */}
       <mesh>
@@ -402,11 +382,7 @@ export function EducationArmillary({ reducedMotion }: EducationArmillaryProps) {
       </mesh>
       <mesh position={[5.4, -0.6, -1.2]} rotation={[0.3, 0.5, 0.2]}>
         <boxGeometry args={[0.18, 0.12, 0.18]} />
-        <meshStandardMaterial
-          color={COPPER}
-          metalness={0.9}
-          roughness={0.25}
-        />
+        <meshStandardMaterial color={COPPER} metalness={0.9} roughness={0.25} />
       </mesh>
     </group>
   );

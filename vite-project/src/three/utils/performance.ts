@@ -8,8 +8,8 @@ export function getDeviceTier(): 'low' | 'medium' | 'high' {
   const saveData =
     'connection' in navigator &&
     Boolean(
-      (navigator as Navigator & { connection?: { saveData?: boolean } })
-        .connection?.saveData,
+      (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+        ?.saveData,
     );
 
   if (saveData || isMobile || cores <= 4 || memory <= 4) {
@@ -45,20 +45,7 @@ export function sparkleCountForTier(tier: 'low' | 'medium' | 'high'): number {
   }
 }
 
-export function textureSizeForTier(tier: 'low' | 'medium' | 'high'): number {
-  switch (tier) {
-    case 'low':
-      return 512;
-    case 'medium':
-      return 768;
-    case 'high':
-      return 1024;
-  }
-}
-
-export function gridSegmentsForTier(
-  tier: 'low' | 'medium' | 'high',
-): [number, number] {
+export function gridSegmentsForTier(tier: 'low' | 'medium' | 'high'): [number, number] {
   switch (tier) {
     case 'low':
       return [36, 52];
@@ -69,9 +56,7 @@ export function gridSegmentsForTier(
   }
 }
 
-export function sphereSegmentsForTier(
-  tier: 'low' | 'medium' | 'high',
-): [number, number] {
+export function sphereSegmentsForTier(tier: 'low' | 'medium' | 'high'): [number, number] {
   switch (tier) {
     case 'low':
       return [48, 48];

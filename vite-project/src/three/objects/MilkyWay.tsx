@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { useScrollJourney } from '@/context/ScrollJourneyContext';
 import { getDeviceTier } from '@/three/utils/performance';
 import { createCircleTexture } from '@/three/utils/createCircleTexture';
-import { createGalaxyTexture } from '@/three/utils/createGalaxyTexture';
+import { bakedTexture } from '@/three/utils/bakedTexture';
 
 interface MilkyWayProps {
   reducedMotion: boolean;
@@ -31,21 +31,14 @@ export function MilkyWay({ reducedMotion }: MilkyWayProps) {
   const plateRef = useRef<THREE.MeshBasicMaterial>(null);
   const glowRef = useRef<THREE.MeshBasicMaterial>(null);
   const sparksRef = useRef<THREE.Points>(null);
-  const galaxyMap = useMemo(() => createGalaxyTexture(2048, 1024), []);
+  const galaxyMap = useMemo(() => bakedTexture('galaxy', { priority: true }), []);
   const circleMap = useMemo(() => createCircleTexture(64), []);
   const count = useMemo(() => sparkCount(getDeviceTier()), []);
 
   const sparks = useMemo(() => {
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
-    const palette = [
-      '#ffffff',
-      '#fde68a',
-      '#f9a8d4',
-      '#c4b5fd',
-      '#fdba74',
-      '#bae6fd',
-    ];
+    const palette = ['#ffffff', '#fde68a', '#f9a8d4', '#c4b5fd', '#fdba74', '#bae6fd'];
 
     for (let i = 0; i < count; i += 1) {
       const i3 = i * 3;
@@ -55,9 +48,7 @@ export function MilkyWay({ reducedMotion }: MilkyWayProps) {
       positions[i3 + 1] = (Math.random() - 0.5) * (1.2 + radius * 0.012);
       positions[i3 + 2] = Math.sin(angle) * radius * 0.36;
 
-      const c = new THREE.Color(
-        palette[Math.floor(Math.random() * palette.length)]!,
-      );
+      const c = new THREE.Color(palette[Math.floor(Math.random() * palette.length)]!);
       colors[i3] = c.r;
       colors[i3 + 1] = c.g;
       colors[i3 + 2] = c.b;
@@ -84,22 +75,16 @@ export function MilkyWay({ reducedMotion }: MilkyWayProps) {
       glowRef.current.opacity = Math.min(0.22, reveal * 0.25);
     }
     if (sparksRef.current) {
-      (sparksRef.current.material as THREE.PointsMaterial).opacity =
-        reveal * 0.85;
+      (sparksRef.current.material as THREE.PointsMaterial).opacity = reveal * 0.85;
     }
 
     if (!reducedMotion) {
-      groupRef.current.rotation.z =
-        -0.28 + Math.sin(clock.elapsedTime * 0.03) * 0.02;
+      groupRef.current.rotation.z = -0.28 + Math.sin(clock.elapsedTime * 0.03) * 0.02;
     }
   });
 
   return (
-    <group
-      ref={groupRef}
-      position={[2, 10, -32]}
-      rotation={[0.16, 0.1, -0.28]}
-    >
+    <group ref={groupRef} position={[2, 10, -32]} rotation={[0.16, 0.1, -0.28]}>
       {/* Soft outer glow — larger, more transparent, helps blend */}
       <mesh scale={[110, 48, 1]} position={[0, 0, -0.4]}>
         <planeGeometry args={[1, 1]} />

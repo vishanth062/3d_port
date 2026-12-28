@@ -3,15 +3,11 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useScrollJourney } from '@/context/ScrollJourneyContext';
-import {
-  createSaturnRingTexture,
-  createSaturnTexture,
-} from '@/three/utils/createPlanetTexture';
+import { bakedTexture } from '@/three/utils/bakedTexture';
 import {
   getDeviceTier,
   sparkleCountForTier,
   sphereSegmentsForTier,
-  textureSizeForTier,
 } from '@/three/utils/performance';
 
 interface ExperienceSaturnProps {
@@ -28,8 +24,7 @@ function buildRingSparkles(count: number) {
   for (let i = 0; i < count; i += 1) {
     const t = Math.random();
     // Bias sparkles toward denser mid/inner rings
-    const radius =
-      RING_INNER + Math.pow(t, 0.65) * (RING_OUTER - RING_INNER);
+    const radius = RING_INNER + Math.pow(t, 0.65) * (RING_OUTER - RING_INNER);
     const angle = Math.random() * Math.PI * 2;
     positions[i * 3] = Math.cos(angle) * radius;
     positions[i * 3 + 1] = (Math.random() - 0.5) * 0.04;
@@ -53,26 +48,13 @@ export function ExperienceSaturn({ reducedMotion }: ExperienceSaturnProps) {
   const ringRef = useRef<THREE.Group>(null);
   const sparkRef = useRef<THREE.Points>(null);
   const { station, progress } = useScrollJourney();
-  const active =
-    station === 'experience' || (progress > 0.32 && progress < 0.52);
+  const active = station === 'experience' || (progress > 0.32 && progress < 0.52);
 
   const tier = useMemo(() => getDeviceTier(), []);
-  const bodyMap = useMemo(
-    () => createSaturnTexture(textureSizeForTier(tier)),
-    [tier],
-  );
-  const ringMap = useMemo(
-    () => createSaturnRingTexture(textureSizeForTier(tier)),
-    [tier],
-  );
-  const sparkles = useMemo(
-    () => buildRingSparkles(sparkleCountForTier(tier)),
-    [tier],
-  );
-  const [bodySeg, bodySegY] = useMemo(
-    () => sphereSegmentsForTier(tier),
-    [tier],
-  );
+  const bodyMap = useMemo(() => bakedTexture('saturn'), []);
+  const ringMap = useMemo(() => bakedTexture('saturn-ring'), []);
+  const sparkles = useMemo(() => buildRingSparkles(sparkleCountForTier(tier)), [tier]);
+  const [bodySeg, bodySegY] = useMemo(() => sphereSegmentsForTier(tier), [tier]);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -89,22 +71,10 @@ export function ExperienceSaturn({ reducedMotion }: ExperienceSaturnProps) {
 
   return (
     // Far behind prologue planet; camera passes under rings, not through body
-    <group
-      ref={groupRef}
-      position={[11.5, 3.2, -46]}
-      rotation={[0.12, -0.55, 0.08]}
-    >
+    <group ref={groupRef} position={[11.5, 3.2, -46]} rotation={[0.12, -0.55, 0.08]}>
       {/* Warm key from below (ring-lit face) + cool fill for night side */}
-      <directionalLight
-        position={[2, -6, 4]}
-        intensity={2.2}
-        color="#ffd59a"
-      />
-      <directionalLight
-        position={[-5, 4, -2]}
-        intensity={0.55}
-        color="#3b6ea5"
-      />
+      <directionalLight position={[2, -6, 4]} intensity={2.2} color="#ffd59a" />
+      <directionalLight position={[-5, 4, -2]} intensity={0.55} color="#3b6ea5" />
       <pointLight
         position={[0, -RADIUS * 0.9, RADIUS * 0.4]}
         color="#ff9f43"
@@ -126,7 +96,9 @@ export function ExperienceSaturn({ reducedMotion }: ExperienceSaturnProps) {
 
       {/* Bright limb where planet kisses the rings */}
       <mesh scale={1.01} rotation={[0, Math.PI * 0.35, 0.08]}>
-        <sphereGeometry args={[RADIUS, Math.max(32, bodySeg / 2), Math.max(32, bodySegY / 2)]} />
+        <sphereGeometry
+          args={[RADIUS, Math.max(32, bodySeg / 2), Math.max(32, bodySegY / 2)]}
+        />
         <meshBasicMaterial
           color="#ffc878"
           transparent
@@ -137,10 +109,7 @@ export function ExperienceSaturn({ reducedMotion }: ExperienceSaturnProps) {
       </mesh>
 
       {/* Ring plane — wide, dense, tilted for sweep across frame */}
-      <group
-        ref={ringRef}
-        rotation={[Math.PI / 2.15, 0.42, 0.55]}
-      >
+      <group ref={ringRef} rotation={[Math.PI / 2.15, 0.42, 0.55]}>
         <mesh>
           <ringGeometry args={[RING_INNER, RING_OUTER, 192]} />
           <meshBasicMaterial
@@ -205,10 +174,7 @@ export function ExperienceSaturn({ reducedMotion }: ExperienceSaturnProps) {
               attach="attributes-position"
               args={[sparkles.positions, 3]}
             />
-            <bufferAttribute
-              attach="attributes-color"
-              args={[sparkles.colors, 3]}
-            />
+            <bufferAttribute attach="attributes-color" args={[sparkles.colors, 3]} />
           </bufferGeometry>
           <pointsMaterial
             size={0.045}

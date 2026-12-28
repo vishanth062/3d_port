@@ -1,5 +1,12 @@
 import type { ChordShape, NoteEvent, Song } from '@/types/portfolio';
-import { chordSegments, hasVibrato, noteIndexAt, wrapPosition } from './songTimeline';
+import {
+  chordAt,
+  hasVibrato,
+  noteIndexAt,
+  noteName,
+  shapeFor,
+  wrapPosition,
+} from './songTimeline';
 
 /** Size of the picture in drawing units: 1080×1920 at 9:16. */
 export interface Frame {
@@ -29,6 +36,19 @@ interface Point {
 
 type Project = (x: number, v: number) => Point;
 
+export interface Camera {
+  project: Project;
+  /** The board position under a point of the picture; the reverse of `project`. */
+  unproject: (x: number, y: number) => { x: number; v: number };
+}
+
+/** A string set ringing `age` seconds ago. */
+export interface Pluck {
+  string: number;
+  fret: number;
+  age: number;
+}
+
 interface Spot {
   x: number;
   v: number;
@@ -36,14 +56,14 @@ interface Spot {
   lift: number;
 }
 
-const DISPLAY = "'Space Grotesk', 'Segoe UI', sans-serif";
-const AMBER = '255, 179, 71';
+export const DISPLAY = "'Space Grotesk', 'Segoe UI', sans-serif";
+export const AMBER = '255, 179, 71';
 
 // Fretboard geometry in millimetres; v runs from the nut towards the bridge.
 const SCALE_LENGTH = 648;
-const LAST_FRET = 22;
-const NECK_HALF = 27;
-const STRING_GAP = 8.6;
+export const LAST_FRET = 22;
+export const NECK_HALF = 27;
+export const STRING_GAP = 8.6;
 const BALL_RADIUS = 2.7;
 /** Resting height, so the ball does not hide the fret number. */
 const BALL_HOVER = 7.5;
@@ -51,24 +71,26 @@ const NECK_ANGLE = -1.02;
 /** Closer to level, so the neck spans a wide screen. */
 const WIDE_NECK_ANGLE = -1.44;
 const NECK_END = 470;
+/** Far enough behind the nut to run off the picture. */
+const HEAD_START = -150;
 const INLAYS = [3, 5, 7, 9, 12, 15, 17, 19, 21];
 /** Half-thickness, high e first. Exaggerated a little so strings read on a phone. */
 const STRING_RADIUS = [0.32, 0.4, 0.5, 0.66, 0.82, 1];
 
-const fretV = (fret: number) => SCALE_LENGTH * (1 - 2 ** (-fret / 12));
-const stringX = (string: number) => (3.5 - string) * STRING_GAP;
+export const fretV = (fret: number) => SCALE_LENGTH * (1 - 2 ** (-fret / 12));
+export const stringX = (string: number) => (3.5 - string) * STRING_GAP;
 /** Fingers sit just behind the fret. */
-const noteV = (fret: number) =>
+export const noteV = (fret: number) =>
   fret === 0 ? 0 : fretV(fret - 1) + (fretV(fret) - fretV(fret - 1)) * 0.6;
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
-const smooth = (value: number) => {
+export const smooth = (value: number) => {
   const t = clamp(value);
   return t * t * (3 - 2 * t);
 };
 
 /** 0 for a 9:16 or taller frame, 1 for 16:9 or wider. */
-const wideness = (aspect: number) => smooth((aspect - 9 / 16) / (16 / 9 - 9 / 16));
+export const wideness = (aspect: number) => smooth((aspect - 9 / 16) / (16 / 9 - 9 / 16));
 
 /** Drawing units that fill an area of this shape without bars or stretching. */
 export function frameFor(width: number, height: number): Frame {
@@ -90,65 +112,193 @@ function cameraFocus(song: Song, time: number) {
   let mean = 0;
   let square = 0;
   let total = 0;
+  const { notes, length } = song;
   for (let loop = -1; loop <= 1; loop += 1) {
-    song.notes.forEach((note, i) => {
-      const start = note.time + loop * song.length;
-      const end = (song.notes[i + 1]?.time ?? song.length) + loop * song.length;
+    const shift = loop * length;
+    if (shift > time + reach || shift + length < time - reach) continue;
+    // Only the notes inside the window count, and uploaded tunes can have thousands.
+    for (let i = noteIndexAt(notes, time - reach - shift); i < notes.length; i += 1) {
+      const note = notes[i] as NoteEvent;
+      // A rest before the first note belongs to that note.
+      const start = (i === 0 ? 0 : note.time) + shift;
+      if (start > time + reach) break;
+      const end = (notes[i + 1]?.time ?? length) + shift;
       const weight = cumulative(end) - cumulative(start);
       const v = noteV(note.fret);
       mean += v * weight;
       square += v * v * weight;
       total += weight;
-    });
+    }
   }
   mean /= total;
   return { v: mean, spread: Math.sqrt(Math.max(0, square / total - mean * mean)) };
 }
 
-/** Without motion the view cuts to each chord's frets instead of gliding. */
-function stillFocus(song: Song, time: number): number {
-  const segment = chordSegments(song).find(({ end }) => time < end);
-  const spots = song.notes
-    .filter((note) => segment && note.time >= segment.start && note.time < segment.end)
-    .map((note) => noteV(note.fret));
-  return (Math.min(...spots) + Math.max(...spots)) / 2;
+/** How far along the neck, in millimetres, a note may lie from the centre of the view. */
+function viewReach(frame: Frame): number {
+  const perMillimetre =
+    BASE_SCALE * Math.cos(CAMERA_TILT) * Math.abs(Math.sin(neckAngle(frame)));
+  // Less room for the slanted strings, and for notes looking bigger on the near side.
+  return ((frame.width / 2 - 60) / perMillimetre - 11) * 0.9;
 }
 
-/** The neck runs from the upper left (nut) to the lower right (body). */
-function createCamera(
+interface CameraPath {
+  step: number;
+  /** Millimetres to add to `cameraFocus` at each step of the loop. */
+  shift: Float32Array;
+}
+
+const pathCache = new WeakMap<Song, Map<number, CameraPath>>();
+
+/**
+ * `cameraFocus` settles midway between notes that are far apart, where a narrow picture
+ * shows neither. This plans the least extra movement that has every note within `reach`
+ * by the time it is played: smooth the path, put it back in bounds, and repeat.
+ */
+function cameraPath(song: Song, reach: number): CameraPath {
+  const cached = pathCache.get(song)?.get(reach);
+  if (cached) return cached;
+
+  const count = Math.ceil(Math.min(song.length * 30, 20_000));
+  const step = song.length / count;
+  const lowest = new Float32Array(count).fill(-Infinity);
+  const highest = new Float32Array(count).fill(Infinity);
+  let bound = false;
+  song.notes.forEach((note, i) => {
+    const next = song.notes[i + 1]?.time ?? song.length;
+    // The rest of the time is for travelling to the next note, along with the ball.
+    const until = note.time + Math.min((next - note.time) * 0.4, 0.6);
+    const v = noteV(note.fret);
+    const last = Math.ceil(until / step);
+    for (let k = Math.floor((note.time - 0.04) / step); k <= last; k += 1) {
+      const slot = (k + count) % count;
+      const focus = cameraFocus(song, slot * step).v;
+      lowest[slot] = v - reach - focus;
+      highest[slot] = v + reach - focus;
+      bound ||= Math.abs(v - focus) > reach;
+    }
+  });
+
+  let shift = new Float32Array(count);
+  if (bound) {
+    const blur = (values: Float32Array) => {
+      const size = Math.max(1, Math.round(0.1 / step));
+      return values.map((_, k) => {
+        let sum = 0;
+        for (let d = -size; d <= size; d += 1) {
+          sum += values[(k + d + count * size) % count] as number;
+        }
+        return sum / (2 * size + 1);
+      });
+    };
+    for (let round = 0; round < 60; round += 1) {
+      shift = blur(shift).map((value, k) =>
+        clamp(value, lowest[k] as number, highest[k] as number),
+      );
+    }
+    shift = blur(blur(shift));
+  }
+
+  const path = { step, shift };
+  const paths = pathCache.get(song) ?? new Map<number, CameraPath>();
+  pathCache.set(song, paths.set(reach, path));
+  return path;
+}
+
+function pathShift(song: Song, time: number, reach: number): number {
+  const { step, shift } = cameraPath(song, reach);
+  const at = time / step;
+  const k = Math.floor(at);
+  const from = shift[k % shift.length] as number;
+  const to = shift[(k + 1) % shift.length] as number;
+  return from + (to - from) * (at - k);
+}
+
+/**
+ * Without motion the view cuts instead of gliding: at each chord, and sooner if its notes
+ * do not fit in one picture.
+ */
+function stillFocus(song: Song, time: number, reach: number): number {
+  let low = Infinity;
+  let high = -Infinity;
+  let chord: string | undefined;
+  for (const note of song.notes) {
+    const v = noteV(note.fret);
+    const cut = note.chord !== chord || Math.max(high, v) - Math.min(low, v) > reach * 2;
+    if (cut) {
+      if (note.time > time && chord !== undefined) break;
+      low = v;
+      high = v;
+      chord = note.chord;
+    } else {
+      low = Math.min(low, v);
+      high = Math.max(high, v);
+    }
+  }
+  return (low + high) / 2;
+}
+
+const CAMERA_DISTANCE = 190;
+const CAMERA_TILT = 0.36;
+/** Drawing units per millimetre at the centre of the view, at zoom 1. */
+const BASE_SCALE = 10.4;
+
+const neckAngle = (frame: Frame) =>
+  NECK_ANGLE + (WIDE_NECK_ANGLE - NECK_ANGLE) * wideness(frame.width / frame.height);
+
+/** Looks at `v` in mid-neck, which runs from the upper left (nut) to the lower right. */
+export function createCamera(frame: Frame, v: number, zoom: number, sway = 0): Camera {
+  const focal = BASE_SCALE * CAMERA_DISTANCE * zoom;
+  const sin = Math.sin(neckAngle(frame));
+  const cos = Math.cos(neckAngle(frame));
+  const centreX = frame.width / 2 - 10 + sway;
+  const centreY = frame.height / 2;
+  return {
+    project: (x, along) => {
+      const offset = along - v;
+      const scale = focal / (CAMERA_DISTANCE - offset * Math.sin(CAMERA_TILT));
+      const px = x * scale;
+      const py = offset * Math.cos(CAMERA_TILT) * scale;
+      return {
+        x: centreX + px * cos - py * sin,
+        y: centreY + px * sin + py * cos,
+        scale,
+      };
+    },
+    unproject: (x, y) => {
+      const px = (x - centreX) * cos + (y - centreY) * sin;
+      const py = (y - centreY) * cos - (x - centreX) * sin;
+      const offset =
+        (py * CAMERA_DISTANCE) /
+        (focal * Math.cos(CAMERA_TILT) + py * Math.sin(CAMERA_TILT));
+      const scale = focal / (CAMERA_DISTANCE - offset * Math.sin(CAMERA_TILT));
+      return { x: px / scale, v: v + offset };
+    },
+  };
+}
+
+/** The largest zoom, up to 1, at which `reach` mm either side of the centre fits. */
+export function zoomToFit(frame: Frame, reach: number): number {
+  const nearScale =
+    (BASE_SCALE * CAMERA_DISTANCE) / (CAMERA_DISTANCE - reach * Math.sin(CAMERA_TILT));
+  const needed =
+    reach * Math.cos(CAMERA_TILT) * nearScale * Math.abs(Math.sin(neckAngle(frame)));
+  return Math.min(1, (frame.width / 2 - 50) / needed);
+}
+
+function followSong(
   song: Song,
   position: number,
   { frame, reducedMotion }: DrawOptions,
-): Project {
+): Camera {
   const { time } = wrapPosition(song, position);
-  let v = 0;
-  let zoom = 1;
-  let sway = 0;
-  if (reducedMotion) {
-    v = stillFocus(song, time);
-  } else {
-    const focus = cameraFocus(song, time);
-    v = focus.v;
-    zoom = 1.12 - Math.min(0.2, focus.spread * 0.009) + Math.sin(position * 0.45) * 0.02;
-    sway = Math.sin(position * 0.31) * 14;
-  }
-
-  const distance = 190;
-  const focal = 10.4 * distance * zoom;
-  const tilt = 0.36;
-  const angle =
-    NECK_ANGLE + (WIDE_NECK_ANGLE - NECK_ANGLE) * wideness(frame.width / frame.height);
-  return (x, along) => {
-    const offset = along - v;
-    const scale = focal / (distance - offset * Math.sin(tilt));
-    const px = x * scale;
-    const py = offset * Math.cos(tilt) * scale;
-    return {
-      x: frame.width / 2 - 10 + sway + px * Math.cos(angle) - py * Math.sin(angle),
-      y: frame.height / 2 + px * Math.sin(angle) + py * Math.cos(angle),
-      scale,
-    };
-  };
+  const reach = viewReach(frame);
+  if (reducedMotion) return createCamera(frame, stillFocus(song, time, reach), 1);
+  const focus = cameraFocus(song, time);
+  const zoom =
+    1.12 - Math.min(0.2, focus.spread * 0.009) + Math.sin(position * 0.45) * 0.02;
+  const v = focus.v + pathShift(song, time, reach);
+  return createCamera(frame, v, zoom, Math.sin(position * 0.31) * 14);
 }
 
 function fillPolygon(ctx: CanvasRenderingContext2D, points: Point[]) {
@@ -158,11 +308,11 @@ function fillPolygon(ctx: CanvasRenderingContext2D, points: Point[]) {
   ctx.fill();
 }
 
-function drawNeck(
+export function drawNeck(
   ctx: CanvasRenderingContext2D,
   project: Project,
   vEnd: number,
-  activeFret: number,
+  activeFrets: number[],
 ) {
   const slab = (left: number, right: number, from: number, to: number) =>
     fillPolygon(ctx, [
@@ -174,9 +324,9 @@ function drawNeck(
 
   // Drop shadow, the pale side of the neck, then the board.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-  slab(-NECK_HALF - 9, NECK_HALF, -60, vEnd);
+  slab(-NECK_HALF - 9, NECK_HALF, HEAD_START, vEnd);
   ctx.fillStyle = '#b9ad98';
-  slab(-NECK_HALF - 2.6, NECK_HALF + 0.8, -60, vEnd);
+  slab(-NECK_HALF - 2.6, NECK_HALF + 0.8, HEAD_START, vEnd);
 
   const left = project(-NECK_HALF, 200);
   const right = project(NECK_HALF, 200);
@@ -243,7 +393,7 @@ function drawNeck(
 
     if (fret > 0) {
       const label = project(NECK_HALF + 6, noteV(fret));
-      const active = fret === activeFret;
+      const active = activeFrets.includes(fret);
       ctx.fillStyle = active ? '#ffc56e' : 'rgba(206, 224, 218, 0.55)';
       ctx.font = `${active ? 700 : 500} ${Math.round((active ? 4.6 : 3.4) * label.scale)}px ${DISPLAY}`;
       ctx.textAlign = 'center';
@@ -253,21 +403,20 @@ function drawNeck(
   }
 }
 
-function drawStrings(
+export function drawStrings(
   ctx: CanvasRenderingContext2D,
   project: Project,
   vEnd: number,
   frameWidth: number,
-  plucked: NoteEvent | null,
-  age: number,
+  plucks: Pluck[],
 ) {
-  const parts = 48;
+  const parts = 60;
   for (let string = 6; string >= 1; string -= 1) {
     const radius = STRING_RADIUS[string - 1] ?? 0.4;
-    const active = plucked?.string === string;
-    const from = active ? noteV(plucked.fret) : 0;
-    const swing = active
-      ? Math.exp(-age * 5) * 1.5 * Math.sin(age * Math.PI * 2 * 17)
+    const pluck = plucks.find((candidate) => candidate.string === string);
+    const from = pluck ? noteV(pluck.fret) : 0;
+    const swing = pluck
+      ? Math.exp(-pluck.age * 5) * 1.5 * Math.sin(pluck.age * Math.PI * 2 * 17)
       : 0;
     const offset = (v: number) => (v > from ? swing * smooth((v - from) / 45) : 0);
 
@@ -275,7 +424,7 @@ function drawStrings(
       const left: Point[] = [];
       const right: Point[] = [];
       for (let i = 0; i <= parts; i += 1) {
-        const v = -40 + ((vEnd + 40) * i) / parts;
+        const v = HEAD_START + ((vEnd - HEAD_START) * i) / parts;
         const x = stringX(string) + shift + offset(v) * wobble;
         left.push(project(x - half, v));
         right.push(project(x + half, v));
@@ -318,6 +467,7 @@ function ballAt(song: Song, time: number): Spot {
   const index = noteIndexAt(notes, time);
   const note = notes[index] as NoteEvent;
   const from = { x: stringX(note.string), v: noteV(note.fret), lift: 0 };
+  if (time < note.time) return from;
 
   const next = (notes[index + 1] ?? notes[0]) as NoteEvent;
   const nextTime = notes[index + 1]?.time ?? song.length;
@@ -333,6 +483,88 @@ function ballAt(song: Song, time: number): Spot {
   };
 }
 
+function disc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+}
+
+/** The amber disc on a fretted note. */
+export function drawCoin(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  { string, fret }: { string: number; fret: number },
+  alpha: number,
+  pulse: number,
+) {
+  const p = project(stringX(string), noteV(fret));
+  const radius = 3.9 * p.scale * pulse;
+  const core = ctx.createRadialGradient(
+    p.x - radius * 0.3,
+    p.y - radius * 0.35,
+    0,
+    p.x,
+    p.y,
+    radius,
+  );
+  core.addColorStop(0, '#fff4dc');
+  core.addColorStop(0.55, '#ffbe55');
+  core.addColorStop(1, '#f08a24');
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = core;
+  disc(ctx, p.x, p.y, radius);
+  ctx.fill();
+  ctx.fillStyle = '#2a1500';
+  ctx.font = `700 ${Math.round(radius * 1.15)}px ${DISPLAY}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(fret), p.x, p.y + radius * 0.06);
+  ctx.globalAlpha = 1;
+}
+
+/** Light under a note, at `level` from 0 to 1. */
+export function drawGlow(ctx: CanvasRenderingContext2D, origin: Point, level: number) {
+  const radius = 17 * origin.scale;
+  const glow = ctx.createRadialGradient(
+    origin.x,
+    origin.y,
+    0,
+    origin.x,
+    origin.y,
+    radius,
+  );
+  glow.addColorStop(0, `rgba(${AMBER}, ${0.8 * level})`);
+  glow.addColorStop(0.4, `rgba(255, 138, 40, ${0.3 * level})`);
+  glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
+  ctx.fillStyle = glow;
+  disc(ctx, origin.x, origin.y, radius);
+  ctx.fill();
+}
+
+/** Two rings that spread from a note as it is plucked. */
+export function drawRipples(ctx: CanvasRenderingContext2D, origin: Point, age: number) {
+  for (const delay of [0, 0.13]) {
+    const t = (age - delay) / 0.6;
+    if (t <= 0 || t >= 1) continue;
+    ctx.strokeStyle = `rgba(${AMBER}, ${(1 - t) ** 1.6 * 0.85})`;
+    ctx.lineWidth = 9 * (1 - t) + 1;
+    disc(ctx, origin.x, origin.y, (4 + 11 * (1 - (1 - t) ** 2)) * origin.scale);
+    ctx.stroke();
+  }
+}
+
+/** Notes struck together with the one at `index`, such as the rest of a strum. */
+function struckWith(notes: NoteEvent[], index: number): NoteEvent[] {
+  const note = notes[index] as NoteEvent;
+  const group: NoteEvent[] = [];
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const other = notes[i] as NoteEvent;
+    if (note.time - other.time > 0.09) break;
+    if ([note, ...group].every(({ string }) => string !== other.string))
+      group.push(other);
+  }
+  return group;
+}
+
 function drawIndicator(
   ctx: CanvasRenderingContext2D,
   project: Project,
@@ -346,74 +578,29 @@ function drawIndicator(
     const p = project(spot.x, spot.v);
     return { x: p.x, y: p.y - (spot.lift + BALL_HOVER) * p.scale, scale: p.scale };
   };
-  const disc = (x: number, y: number, radius: number) => {
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-  };
-  const coin = (target: NoteEvent, alpha: number, pulse: number) => {
-    const p = project(stringX(target.string), noteV(target.fret));
-    const radius = 3.9 * p.scale * pulse;
-    const core = ctx.createRadialGradient(
-      p.x - radius * 0.3,
-      p.y - radius * 0.35,
-      0,
-      p.x,
-      p.y,
-      radius,
-    );
-    core.addColorStop(0, '#fff4dc');
-    core.addColorStop(0.55, '#ffbe55');
-    core.addColorStop(1, '#f08a24');
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = core;
-    disc(p.x, p.y, radius);
-    ctx.fill();
-    ctx.fillStyle = '#2a1500';
-    ctx.font = `700 ${Math.round(radius * 1.15)}px ${DISPLAY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(target.fret), p.x, p.y + radius * 0.06);
-    ctx.globalAlpha = 1;
-  };
-
   // Dim once the note has rung out.
   const level = 1 - 0.65 * smooth((age - note.duration) / 0.35);
   const origin = project(stringX(note.string), noteV(note.fret));
 
-  const glowRadius = 17 * origin.scale;
-  const glow = ctx.createRadialGradient(
-    origin.x,
-    origin.y,
-    0,
-    origin.x,
-    origin.y,
-    glowRadius,
-  );
-  glow.addColorStop(0, `rgba(${AMBER}, ${0.8 * level})`);
-  glow.addColorStop(0.4, `rgba(255, 138, 40, ${0.3 * level})`);
-  glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
-  ctx.fillStyle = glow;
-  disc(origin.x, origin.y, glowRadius);
-  ctx.fill();
+  drawGlow(ctx, origin, level);
+  const index = song.notes.indexOf(note);
+  const alpha = 0.35 + 0.65 * level;
+  for (const other of struckWith(song.notes, index)) {
+    drawCoin(ctx, project, other, alpha, 1);
+  }
 
   if (reducedMotion) {
-    coin(note, 0.35 + 0.65 * level, 1);
+    drawCoin(ctx, project, note, alpha, 1);
     return;
   }
 
-  const index = song.notes.indexOf(note);
   const next = song.notes[(index + 1) % song.notes.length] as NoteEvent;
-  if (next.string !== note.string || next.fret !== note.fret) coin(next, 0.3, 0.85);
-
-  for (const delay of [0, 0.13]) {
-    const t = (age - delay) / 0.6;
-    if (t <= 0 || t >= 1) continue;
-    ctx.strokeStyle = `rgba(${AMBER}, ${(1 - t) ** 1.6 * 0.85})`;
-    ctx.lineWidth = 9 * (1 - t) + 1;
-    disc(origin.x, origin.y, (4 + 11 * (1 - (1 - t) ** 2)) * origin.scale);
-    ctx.stroke();
+  if (next.string !== note.string || next.fret !== note.fret) {
+    drawCoin(ctx, project, next, 0.3, 0.85);
   }
-  coin(note, 0.35 + 0.65 * level, 1 + 0.25 * Math.exp(-age * 9));
+
+  drawRipples(ctx, origin, age);
+  drawCoin(ctx, project, note, alpha, 1 + 0.25 * Math.exp(-age * 9));
 
   // The ball leaves a tapering trail while it is in the air.
   for (let i = 28; i >= 1; i -= 1) {
@@ -423,7 +610,7 @@ function drawIndicator(
     if (spot.lift < 0.2) continue;
     const p = place(spot);
     ctx.fillStyle = `rgba(255, 244, 224, ${0.13 * (1 - i / 29)})`;
-    disc(p.x, p.y, BALL_RADIUS * (1 - i * 0.0225) * p.scale);
+    disc(ctx, p.x, p.y, BALL_RADIUS * (1 - i * 0.0225) * p.scale);
     ctx.fill();
   }
 
@@ -433,7 +620,7 @@ function drawIndicator(
   halo.addColorStop(0, 'rgba(255, 240, 210, 0.6)');
   halo.addColorStop(1, 'rgba(255, 220, 160, 0)');
   ctx.fillStyle = halo;
-  disc(ball.x, ball.y, radius * 3);
+  disc(ctx, ball.x, ball.y, radius * 3);
   ctx.fill();
   const shine = ctx.createRadialGradient(
     ball.x - radius * 0.3,
@@ -447,7 +634,7 @@ function drawIndicator(
   shine.addColorStop(0.65, '#fffaf0');
   shine.addColorStop(1, '#ecd9b8');
   ctx.fillStyle = shine;
-  disc(ball.x, ball.y, radius);
+  disc(ctx, ball.x, ball.y, radius);
   ctx.fill();
 }
 
@@ -521,7 +708,7 @@ function drawTab(
     song.notes.forEach((note, i) => {
       const x = toX(note.time);
       if (toX(note.time + note.duration) < edge || x > frameWidth - 10) return;
-      const active = loop === currentLoop && i === activeIndex;
+      const active = loop === currentLoop && i === activeIndex && time >= note.time;
       const y = lineY(note.string);
       if (hasVibrato(song, note)) {
         const from = Math.max(edge + 40, x + 34);
@@ -606,16 +793,28 @@ function drawChordDiagram(
   });
 }
 
-function drawCard(
+/** Shortens text to fit, squeezing it only slightly. */
+function fitText(ctx: CanvasRenderingContext2D, value: string, width: number): string {
+  let fitted = value;
+  while (fitted.length > 1 && ctx.measureText(fitted).width > width * 1.1) {
+    fitted = `${fitted.replace(/…$/, '').slice(0, -1).trimEnd()}…`;
+  }
+  return fitted;
+}
+
+/** The panel at the bottom: a big value, an optional chord diagram, title and badges. */
+export function drawCard(
   ctx: CanvasRenderingContext2D,
-  song: Song,
-  time: number,
-  { bpm, frame, shapes }: DrawOptions,
+  frame: Frame,
+  card: {
+    label: string;
+    value: string;
+    shape?: ChordShape;
+    title: string;
+    badges: string[];
+  },
 ) {
   const top = frame.height - CARD_SPACE;
-  const chord =
-    chordSegments(song).find((segment) => time < segment.end)?.chord ??
-    (song.notes[0]?.chord as string);
   ctx.save();
   ctx.translate((frame.width - FRAME_WIDTH) / 2, 0);
   glassPanel(ctx, 40, top, 1000, 336);
@@ -624,22 +823,23 @@ function drawCard(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = 'rgba(190, 200, 216, 0.8)';
   ctx.font = `600 28px ${DISPLAY}`;
-  ctx.fillText('Chord', 92, top + 82);
+  ctx.fillText(card.label, 92, top + 82);
   ctx.fillStyle = '#ffffff';
   ctx.font = `700 150px ${DISPLAY}`;
-  ctx.fillText(chord, 84, top + 236);
+  ctx.fillText(card.value, 84, top + 236, card.shape ? 280 : 540);
 
-  drawChordDiagram(ctx, shapes[chord] ?? [], 392, top + 88);
+  if (card.shape) drawChordDiagram(ctx, card.shape, 392, top + 88);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
   ctx.font = `600 42px ${DISPLAY}`;
-  ctx.fillText(song.title, 660, top + 122, 350);
+  if (ctx.measureText(card.title).width > 350) ctx.font = `600 34px ${DISPLAY}`;
+  ctx.fillText(fitText(ctx, card.title, 350), 660, top + 122, 350);
 
   ctx.font = `600 29px ${DISPLAY}`;
   let x = 660;
-  for (const label of [song.key, `${bpm} BPM`]) {
+  for (const label of card.badges) {
     const width = ctx.measureText(label).width + 40;
     ctx.fillStyle = `rgba(${AMBER}, 0.14)`;
     ctx.strokeStyle = `rgba(${AMBER}, 0.5)`;
@@ -655,21 +855,25 @@ function drawCard(
   ctx.restore();
 }
 
-/** Draws one frame. The picture depends only on the arguments. */
-export function drawFretboard(
+function drawSongCard(
   ctx: CanvasRenderingContext2D,
   song: Song,
-  position: number,
-  options: DrawOptions,
+  time: number,
+  note: NoteEvent,
+  { bpm, frame, shapes }: DrawOptions,
 ) {
-  const { time } = wrapPosition(song, position);
-  const note = song.notes[noteIndexAt(song.notes, time)];
-  if (!note) return;
-  const age = time - note.time;
-  const { width, height } = options.frame;
-  const project = createCamera(song, position, options);
-  const vEnd = NECK_END;
+  const chord = chordAt(song, time) ?? note.chord;
+  drawCard(ctx, frame, {
+    label: chord ? 'Chord' : 'Note',
+    value: chord || noteName(note.string, note.fret),
+    shape: shapeFor(shapes, chord),
+    title: song.title,
+    // A long key name would push the tempo off the card.
+    badges: [...(song.key && song.key.length <= 10 ? [song.key] : []), `${bpm} BPM`],
+  });
+}
 
+export function drawBackdrop(ctx: CanvasRenderingContext2D, { width, height }: Frame) {
   const backdrop = ctx.createRadialGradient(
     width / 2,
     height * 0.47,
@@ -683,11 +887,30 @@ export function drawFretboard(
   backdrop.addColorStop(1, '#0a1919');
   ctx.fillStyle = backdrop;
   ctx.fillRect(0, 0, width, height);
+}
 
-  drawNeck(ctx, project, vEnd, note.fret);
+/** Draws one frame. The picture depends only on the arguments. */
+export function drawFretboard(
+  ctx: CanvasRenderingContext2D,
+  song: Song,
+  position: number,
+  options: DrawOptions,
+) {
+  const { time } = wrapPosition(song, position);
+  const note = song.notes[noteIndexAt(song.notes, time)];
+  if (!note) return;
+  // During a rest before the first note, that note is shown as already rung out.
+  const waiting = time < note.time;
+  const age = waiting ? note.duration + 1 : time - note.time;
+  const { width, height } = options.frame;
+  const { project } = followSong(song, position, options);
+
+  drawBackdrop(ctx, options.frame);
+  drawNeck(ctx, project, NECK_END, waiting ? [] : [note.fret]);
   // Nothing has been plucked yet at the very start.
-  const plucked = position > 0 && !options.reducedMotion ? note : null;
-  drawStrings(ctx, project, vEnd, width, plucked, age);
+  const still = position === 0 || waiting || options.reducedMotion;
+  const plucks = still ? [] : [{ string: note.string, fret: note.fret, age }];
+  drawStrings(ctx, project, NECK_END, width, plucks);
   drawIndicator(ctx, project, song, position, note, age, options.reducedMotion);
 
   // Fade the neck out behind both HUD panels.
@@ -702,5 +925,5 @@ export function drawFretboard(
   ctx.fillRect(0, 0, width, height);
 
   drawTab(ctx, song, position, width);
-  drawCard(ctx, song, time, options);
+  drawSongCard(ctx, song, time, note, options);
 }

@@ -4,10 +4,8 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { ProjectItem } from '@/types/portfolio';
 import { useScrollJourney } from '@/context/ScrollJourneyContext';
-import {
-  createProjectPlanetMaps,
-  type ProjectPlanetStyle,
-} from '@/three/utils/createPlanetTexture';
+import { bakedMaps } from '@/three/utils/bakedTexture';
+import type { ProjectPlanetStyle } from '@/three/utils/createPlanetTexture';
 
 interface ProjectPlanetProps {
   project: ProjectItem;
@@ -44,10 +42,7 @@ export function ProjectPlanet({ project, index, reducedMotion }: ProjectPlanetPr
   const mat = MATERIAL[style];
   const active = progress > 0.42 && progress < 0.72;
   const lit = hovered || selected;
-  const maps = useMemo(
-    () => createProjectPlanetMaps(style, index + 1, 512),
-    [style, index],
-  );
+  const maps = useMemo(() => bakedMaps(`planet-${style}`), [style]);
 
   const base = useMemo(() => {
     const angle = (index / 4) * Math.PI * 2 - Math.PI / 2;

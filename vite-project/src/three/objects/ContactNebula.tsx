@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useScrollJourney } from '@/context/ScrollJourneyContext';
 import { createCircleTexture } from '@/three/utils/createCircleTexture';
-import { createNebulaSprite } from '@/three/utils/createNebulaSprite';
+import { bakedTexture } from '@/three/utils/bakedTexture';
 
 interface ContactNebulaProps {
   reducedMotion: boolean;
@@ -137,8 +137,11 @@ export function ContactNebula({ reducedMotion }: ContactNebulaProps) {
   const { progress, beat, station } = useScrollJourney();
 
   const circleMap = useMemo(() => createCircleTexture(64), []);
-  const wispViolet = useMemo(() => createNebulaSprite('violet', 512), []);
-  const wispMagenta = useMemo(() => createNebulaSprite('magenta', 512), []);
+  const wispViolet = useMemo(() => bakedTexture('nebula-violet', { anisotropy: 1 }), []);
+  const wispMagenta = useMemo(
+    () => bakedTexture('nebula-magenta', { anisotropy: 1 }),
+    [],
+  );
   const dust = useMemo(() => buildDust(1600), []);
   const stars = useMemo(() => buildFineStars(220), []);
 
@@ -173,8 +176,7 @@ export function ContactNebula({ reducedMotion }: ContactNebulaProps) {
     [],
   );
 
-  const visible =
-    station === 'contact' || beat === 'resolution' || progress > 0.8;
+  const visible = station === 'contact' || beat === 'resolution' || progress > 0.8;
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -224,11 +226,7 @@ export function ContactNebula({ reducedMotion }: ContactNebulaProps) {
           fragmentShader={gasFragment}
         />
       </mesh>
-      <mesh
-        position={[5, 0.2, -8]}
-        rotation={[0.05, -0.2, 0.12]}
-        scale={[22, 14, 1]}
-      >
+      <mesh position={[5, 0.2, -8]} rotation={[0.05, -0.2, 0.12]} scale={[22, 14, 1]}>
         <planeGeometry args={[1, 1]} />
         <shaderMaterial
           ref={sheetB}
@@ -240,11 +238,7 @@ export function ContactNebula({ reducedMotion }: ContactNebulaProps) {
           fragmentShader={gasFragment}
         />
       </mesh>
-      <mesh
-        position={[-1, 2.5, -12]}
-        rotation={[-0.08, 0.25, -0.1]}
-        scale={[20, 12, 1]}
-      >
+      <mesh position={[-1, 2.5, -12]} rotation={[-0.08, 0.25, -0.1]} scale={[20, 12, 1]}>
         <planeGeometry args={[1, 1]} />
         <shaderMaterial
           ref={sheetC}
@@ -295,14 +289,8 @@ export function ContactNebula({ reducedMotion }: ContactNebulaProps) {
       {/* Soft glowing dust / bokeh */}
       <points ref={dustRef}>
         <bufferGeometry>
-          <bufferAttribute
-            attach="attributes-position"
-            args={[dust.positions, 3]}
-          />
-          <bufferAttribute
-            attach="attributes-color"
-            args={[dust.colors, 3]}
-          />
+          <bufferAttribute attach="attributes-position" args={[dust.positions, 3]} />
+          <bufferAttribute attach="attributes-color" args={[dust.colors, 3]} />
         </bufferGeometry>
         <pointsMaterial
           map={circleMap}

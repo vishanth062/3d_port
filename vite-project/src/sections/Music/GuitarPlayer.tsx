@@ -1,24 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/common/Button';
-import { chordShapes, song } from '@/data/music';
+import { chordShapes, songs } from '@/data/music';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
+import type { Song } from '@/types/portfolio';
 import { cn } from '@/utils/cn';
 import { drawFretboard, frameFor } from './drawFretboard';
 import { GuitarEngine } from './guitarEngine';
 import styles from './Music.module.css';
+import { TunePanel } from './TunePanel';
+import { serializeTune } from './tuneFile';
+import { useFreePlay } from './useFreePlay';
 
 const MIN_BPM = 50;
 const MAX_BPM = 160;
+/** Frets moved by the Lower and Higher buttons. */
+const NECK_STEP = 3;
 const CONTROLS_IDLE_MS = 2200;
 /** Keeps drawing smooth on 4K screens. */
 const MAX_PIXELS = 2560 * 1440;
+
+function downloadTune(song: Song) {
+  const url = URL.createObjectURL(
+    new Blob([serializeTune(song)], { type: 'application/json' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'my-tune.json';
+  link.click();
+  // Some browsers start the download after the click has returned.
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
 export function GuitarPlayer() {
   const reducedMotion = usePrefersReducedMotion();
   const engineRef = useRef<GuitarEngine | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [song, setSong] = useState(songs[0]);
+  /** The visitor plays the guitar instead of watching the tune. */
+  const [freePlay, setFreePlay] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [bpm, setBpm] = useState(song.baseBpm);
   const [fullscreen, setFullscreen] = useState(false);
@@ -34,18 +55,59 @@ export function GuitarPlayer() {
     [],
   );
 
+  // Browsers only allow audio to start from a click, so create it on demand.
+  const getEngine = useCallback(() => {
+    engineRef.current ??= new GuitarEngine(song, chordShapes);
+    return engineRef.current;
+  }, [song]);
+
   const toggle = useCallback(() => {
     if (playing) {
       engineRef.current?.pause();
       setPlaying(false);
       return;
     }
-    // Browsers only allow audio to start from a click, so create it here.
-    engineRef.current ??= new GuitarEngine(song, chordShapes);
-    engineRef.current.setBpm(bpm);
-    engineRef.current.play();
+    const engine = getEngine();
+    engine.setBpm(bpm);
+    engine.play();
     setPlaying(true);
-  }, [bpm, playing]);
+  }, [bpm, getEngine, playing]);
+
+  const pause = useCallback(() => {
+    engineRef.current?.pause();
+    setPlaying(false);
+  }, []);
+
+  const loadSong = (next: Song, start = false) => {
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    if (start) {
+      engineRef.current = new GuitarEngine(next, chordShapes);
+      engineRef.current.play();
+    }
+    setSong(next);
+    setBpm(Math.round(next.baseBpm));
+    setPlaying(start);
+    setFreePlay(false);
+  };
+
+  const guitar = useFreePlay(getEngine);
+  const { draw: drawGuitar, recording, stopRecording } = guitar;
+
+  const changeMode = (next: boolean) => {
+    if (next) {
+      pause();
+      // Made during the click, which is what lets the first touch sound at once.
+      getEngine();
+    } else {
+      stopRecording();
+    }
+    setFreePlay(next);
+  };
+
+  const moveNeck = (frets: number) => {
+    if (canvas) guitar.move(frameFor(canvas.clientWidth, canvas.clientHeight), frets);
+  };
 
   const changeBpm = (next: number) => {
     setBpm(next);
@@ -54,13 +116,11 @@ export function GuitarPlayer() {
 
   useEffect(() => {
     const onVisibility = () => {
-      if (!document.hidden) return;
-      engineRef.current?.pause();
-      setPlaying(false);
+      if (document.hidden) pause();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [pause]);
 
   useEffect(() => {
     const ctx = canvas?.getContext('2d');
@@ -78,6 +138,10 @@ export function GuitarPlayer() {
         0,
         0,
       );
+      if (freePlay) {
+        drawGuitar(ctx, frame, reducedMotion);
+        return;
+      }
       drawFretboard(ctx, song, engineRef.current?.getPosition() ?? 0, {
         bpm,
         frame,
@@ -92,7 +156,7 @@ export function GuitarPlayer() {
     const restart = () => {
       cancelAnimationFrame(request);
       if (!onScreen) return;
-      if (playing) loop();
+      if (playing || freePlay) loop();
       else draw();
     };
 
@@ -127,7 +191,7 @@ export function GuitarPlayer() {
       resizer.disconnect();
       observer.disconnect();
     };
-  }, [bpm, canvas, playing, reducedMotion]);
+  }, [bpm, canvas, drawGuitar, freePlay, playing, reducedMotion, song]);
 
   const openFullscreen = async () => {
     // The page goes fullscreen first: a dialog cannot, and has to open on top of it.
@@ -186,11 +250,22 @@ export function GuitarPlayer() {
     <div className={styles.stage}>
       <canvas
         ref={setCanvas}
-        className={styles.canvas}
-        role="img"
-        aria-label="Animated guitar fretboard with scrolling tablature and the current chord"
+        className={cn(styles.canvas, freePlay && styles.playable)}
+        {...(freePlay
+          ? {
+              ...guitar.canvasProps,
+              role: 'application',
+              tabIndex: 0,
+              'aria-label':
+                'Playable guitar. A plays the open string and S to L the frets in view. Up and Down choose the string, Left and Right move along the neck, Space strums.',
+            }
+          : {
+              role: 'img',
+              'aria-label':
+                'Animated guitar fretboard with scrolling tablature and the current chord',
+            })}
       />
-      {playing ? null : (
+      {playing || freePlay ? null : (
         <button type="button" className={styles.bigPlay} onClick={toggle}>
           <span className="sr-only">Play the guitar tune</span>
           <svg viewBox="0 0 24 24" aria-hidden>
@@ -210,8 +285,8 @@ export function GuitarPlayer() {
         </span>
         <input
           type="range"
-          min={MIN_BPM}
-          max={MAX_BPM}
+          min={Math.min(MIN_BPM, Math.floor(song.baseBpm))}
+          max={Math.max(MAX_BPM, Math.ceil(song.baseBpm))}
           value={bpm}
           aria-valuetext={`${bpm} beats per minute`}
           onChange={(event) => changeBpm(Number(event.target.value))}
@@ -220,25 +295,116 @@ export function GuitarPlayer() {
     </>
   );
 
+  const modes = (
+    <div className={styles.modes} role="group" aria-label="Guitar mode">
+      <button type="button" aria-pressed={!freePlay} onClick={() => changeMode(false)}>
+        Watch
+      </button>
+      <button type="button" aria-pressed={freePlay} onClick={() => changeMode(true)}>
+        Play it yourself
+      </button>
+    </div>
+  );
+
+  const picker = (
+    <label className={styles.picker}>
+      Tune
+      <select
+        value={songs.indexOf(song)}
+        onChange={(event) => {
+          const tune = songs[Number(event.target.value)];
+          if (tune) loadSong(tune, playing);
+        }}
+      >
+        {songs.includes(song) ? null : <option value={-1}>{song.title}</option>}
+        {songs.map((tune, index) => (
+          <option key={tune.title} value={index}>
+            {tune.title}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const guitarControls = (
+    <>
+      <div className={styles.row}>
+        <Button variant="ghost" onClick={() => moveNeck(-NECK_STEP)}>
+          Lower frets
+        </Button>
+        <Button variant="ghost" onClick={() => moveNeck(NECK_STEP)}>
+          Higher frets
+        </Button>
+      </div>
+      <div className={styles.row}>
+        <Button onClick={recording ? stopRecording : guitar.startRecording}>
+          {recording ? 'Stop' : 'Record'}
+        </Button>
+        {guitar.recorded ? (
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => guitar.recorded && loadSong(guitar.recorded, true)}
+            >
+              Play it back
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => guitar.recorded && downloadTune(guitar.recorded)}
+            >
+              Download JSON
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+
   return (
     <div className={styles.player}>
       <div className={styles.frame}>{fullscreen ? null : stage}</div>
       <div className={styles.controls}>
-        {transport}
+        {modes}
+        {freePlay ? null : picker}
+        {freePlay ? guitarControls : transport}
         <Button variant="ghost" onClick={() => void openFullscreen()}>
           Fullscreen
         </Button>
-        <details className={styles.reveal}>
-          <summary>Reveal the song</summary>
-          <dl>
-            {song.credits.map((credit) => (
-              <div key={credit.label}>
-                <dt>{credit.label}</dt>
-                <dd>{credit.value}</dd>
-              </div>
-            ))}
+        {freePlay ? (
+          <dl className={styles.keys}>
+            <dt>A</dt>
+            <dd>Open string</dd>
+            <dt>S D F G…</dt>
+            <dd>Frets in view, from the lowest</dd>
+            <dt>↑ ↓</dt>
+            <dd>Choose the string</dd>
+            <dt>← →</dt>
+            <dd>Move along the neck</dd>
+            <dt>Space</dt>
+            <dd>Strum</dd>
           </dl>
-        </details>
+        ) : (
+          <>
+            <TunePanel onLoad={(next) => loadSong(next)} />
+            {song.credits.length > 0 ? (
+              <details key={song.title} className={styles.reveal}>
+                <summary>
+                  {song.credits.some(({ value }) => value === song.title)
+                    ? 'Credits'
+                    : 'Reveal the song'}
+                </summary>
+                <dl>
+                  {song.credits.map((credit) => (
+                    <div key={credit.label}>
+                      <dt>{credit.label}</dt>
+                      <dd>{credit.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            ) : null}
+          </>
+        )}
       </div>
 
       {fullscreen
@@ -254,8 +420,10 @@ export function GuitarPlayer() {
               onClose={() => setFullscreen(false)}
             >
               {stage}
-              <div className={styles.overlay}>
-                {transport}
+              <div className={cn(styles.overlay, freePlay && styles.toolbar)}>
+                {modes}
+                {freePlay ? null : picker}
+                {freePlay ? guitarControls : transport}
                 <Button
                   variant="ghost"
                   className={styles.shape}

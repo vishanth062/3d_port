@@ -1,12 +1,17 @@
 import type { ChordShape, Song } from '@/types/portfolio';
-import { chordSegments, hasVibrato } from './songTimeline';
+import {
+  chordSegments,
+  hasVibrato,
+  midiFor,
+  OPEN_STRINGS,
+  shapeFor,
+} from './songTimeline';
 
-/** MIDI pitch of the open strings, low E to high e. */
-const OPEN_STRINGS = [40, 45, 50, 55, 59, 64] as const;
 const LOOK_AHEAD = 0.14;
 const TICK_MS = 25;
 const START_DELAY = 0.06;
 const PLUCK_SECONDS = 3;
+const LIVE_SECONDS = 2.5;
 
 interface ScheduledEvent {
   time: number;
@@ -32,34 +37,48 @@ interface TempoSegment {
 function buildEvents(song: Song, shapes: Record<string, ChordShape>): ScheduledEvent[] {
   const events: ScheduledEvent[] = song.notes.map((note) => ({
     time: note.time,
-    midi: (OPEN_STRINGS[6 - note.string] ?? 64) + note.fret,
+    midi: midiFor(note.string, note.fret),
     gain: 0.75,
     duration: note.duration,
     vibrato: hasVibrato(song, note),
   }));
 
+  const addStrum = (time: number, chord: string, duration: number, level: number) => {
+    let order = 0;
+    (shapeFor(shapes, chord) ?? []).forEach((fret, index) => {
+      if (fret === null) return;
+      events.push({
+        time: time + order * 0.014,
+        midi: (OPEN_STRINGS[index] ?? 40) + fret,
+        gain: (order === 0 ? 0.2 : 0.1) * level,
+        duration,
+      });
+      order += 1;
+    });
+  };
+
+  if (song.strums) {
+    // Written-out strums are part of the tune, so they are louder than the backing below.
+    song.strums.forEach(({ time, chord }, i, strums) => {
+      const end = Math.min(
+        strums[i + 1]?.time ?? song.length,
+        song.notes.find((note) => note.time > time)?.time ?? song.length,
+      );
+      addStrum(time, chord, end - time, 2);
+    });
+    return events.sort((a, b) => a.time - b.time);
+  }
+
   // Soft strum on every chord change, then on each half bar while the chord lasts.
   const beat = 60 / song.baseBpm;
   const halfBar = beat * 2;
   for (const segment of chordSegments(song)) {
-    const shape = shapes[segment.chord] ?? [];
     const strums = [segment.start];
     // Leave at least a beat after the change so off-beat changes do not double up.
     let next = Math.ceil((segment.start + beat - 0.01) / halfBar) * halfBar;
     for (; next < segment.end - 0.01; next += halfBar) strums.push(next);
     strums.forEach((time, strum) => {
-      const duration = (strums[strum + 1] ?? segment.end) - time;
-      let order = 0;
-      shape.forEach((fret, index) => {
-        if (fret === null) return;
-        events.push({
-          time: time + order * 0.014,
-          midi: (OPEN_STRINGS[index] ?? 40) + fret,
-          gain: order === 0 ? 0.2 : 0.1,
-          duration,
-        });
-        order += 1;
-      });
+      addStrum(time, segment.chord, (strums[strum + 1] ?? segment.end) - time, 1);
     });
   }
   return events.sort((a, b) => a.time - b.time);
@@ -130,6 +149,8 @@ export class GuitarEngine {
   private readonly events: ScheduledEvent[];
   private readonly buffers = new Map<number, AudioBuffer>();
   private voices = new Set<Voice>();
+  /** The last note a visitor played on each string. */
+  private readonly live = new Map<number, Voice>();
   private segments: TempoSegment[] = [];
   private nextEvent = 0;
   private timer: number | undefined;
@@ -167,6 +188,21 @@ export class GuitarEngine {
     window.clearInterval(this.timer);
     this.timer = undefined;
     this.silence();
+  }
+
+  /** Plays one note now, cutting off whatever still rings on that string. */
+  pluck(string: number, fret: number, delay = 0) {
+    void this.context.resume();
+    const at = this.context.currentTime + delay;
+    const ringing = this.live.get(string);
+    if (ringing && this.voices.has(ringing)) {
+      ringing.gain.gain.cancelScheduledValues(at);
+      ringing.gain.gain.setTargetAtTime(0, at, 0.012);
+      ringing.source.stop(at + 0.08);
+    }
+    const midi = midiFor(string, fret);
+    const note = { time: 0, midi, gain: 0.75, duration: LIVE_SECONDS };
+    this.live.set(string, this.startVoice(note, at, 1));
   }
 
   setBpm(bpm: number) {
@@ -252,7 +288,7 @@ export class GuitarEngine {
     }
   }
 
-  private startVoice(event: ScheduledEvent, at: number, rate: number) {
+  private startVoice(event: ScheduledEvent, at: number, rate: number): Voice {
     const source = this.context.createBufferSource();
     source.buffer = this.bufferFor(event.midi);
     const gain = this.context.createGain();
@@ -270,6 +306,7 @@ export class GuitarEngine {
       gain.disconnect();
       this.voices.delete(voice);
     };
+    return voice;
   }
 
   /** Finger vibrato that swells in after the attack. */

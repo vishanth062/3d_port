@@ -11,7 +11,7 @@ export function Music() {
           <SectionHeading
             eyebrow="Off the clock"
             title="My Music"
-            description="Press play, watch the fretboard, and see if you can name the tune."
+            description="Press play and see if you can name the tune, or pick up the guitar and play it yourself."
           />
         </div>
         <div data-animate>

@@ -28,6 +28,18 @@
   height: 100%;
 }
 
+.playable {
+  cursor: pointer;
+  /* Dragging strums here, so it must not scroll the page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.playable:focus-visible {
+  outline-offset: -4px;
+}
+
 .bigPlay {
   position: absolute;
   inset: 0;
@@ -63,6 +75,119 @@
   align-content: center;
   gap: var(--space-5);
   min-width: 0;
+}
+
+.modes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.modes button {
+  min-height: 2.35rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 600 var(--fs-sm) var(--font-body);
+  cursor: pointer;
+}
+
+.modes button:hover {
+  color: var(--color-text);
+}
+
+.modes button[aria-pressed='true'] {
+  background: var(--color-amber);
+  color: #2a1500;
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.picker select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: #0b0e15;
+  color: var(--color-text);
+  font: 600 var(--fs-sm) var(--font-body);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.row > * {
+  flex: 1 1 auto;
+}
+
+.tunes {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  pointer-events: auto;
+}
+
+.tunes p {
+  margin: 0;
+}
+
+.tunes a {
+  color: var(--color-text);
+}
+
+.over {
+  outline: 2px dashed var(--color-amber);
+  outline-offset: var(--space-2);
+}
+
+.upload {
+  position: relative;
+}
+
+.upload:focus-within {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 3px;
+}
+
+.errors {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
+  border: 1px solid #e0705f;
+  border-radius: var(--radius-sm);
+  color: #ffc4b8;
+  overflow-wrap: anywhere;
+}
+
+.keys {
+  display: none;
+}
+
+.keys dt {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.keys dd {
+  margin: 0;
 }
 
 .tempo {
@@ -169,6 +294,11 @@
   transition: opacity var(--duration-base) var(--ease-out);
 }
 
+.overlay .modes,
+.overlay .picker {
+  grid-column: 1 / -1;
+}
+
 .idle {
   cursor: none;
 }
@@ -181,16 +311,47 @@
   .player {
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   }
+
+  .keys {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--fs-sm);
+  }
 }
 
 /* With room beside the 9:16 frame, keep the controls off the picture. */
 @media (min-aspect-ratio: 11/10) {
   .overlay {
     left: auto;
-    grid-template-columns: 11rem;
+    grid-template-columns: 13rem;
   }
 
   .overlay .shape {
     display: inline-flex;
   }
+}
+
+/* Phones held sideways are too short for a single column. */
+@media (min-aspect-ratio: 11/10) and (max-height: 32rem) {
+  .overlay {
+    grid-template-columns: repeat(2, 9rem);
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+  }
+}
+
+/* Free play has no tab strip, so its controls take the top and leave the neck clear. */
+.dialog .toolbar {
+  top: max(var(--space-3), env(safe-area-inset-top));
+  right: max(var(--space-3), env(safe-area-inset-right));
+  bottom: auto;
+  left: max(var(--space-3), env(safe-area-inset-left));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
 }

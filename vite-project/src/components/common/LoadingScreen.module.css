@@ -10,10 +10,14 @@
     max(var(--space-4), env(safe-area-inset-left));
   background:
     radial-gradient(ellipse 70% 55% at 50% 42%, rgba(20, 36, 58, 0.85), transparent 70%),
-    radial-gradient(ellipse 50% 40% at 70% 70%, rgba(143, 179, 201, 0.08), transparent 55%),
+    radial-gradient(
+      ellipse 50% 40% at 70% 70%,
+      rgba(143, 179, 201, 0.08),
+      transparent 55%
+    ),
     #050912;
   opacity: 1;
-  transition: opacity 0.85s var(--ease-out);
+  transition: opacity 0.4s var(--ease-out);
   pointer-events: auto;
   overflow: hidden;
 }
@@ -99,16 +103,23 @@
 .ringGlow {
   inset: -6%;
   border: 1px solid transparent;
-  background:
-    conic-gradient(
-      from 0deg,
-      transparent 0deg,
-      rgba(251, 191, 36, 0.55) 28deg,
-      rgba(143, 179, 201, 0.15) 70deg,
-      transparent 120deg
-    );
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(251, 191, 36, 0.55) 28deg,
+    rgba(143, 179, 201, 0.15) 70deg,
+    transparent 120deg
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1px)
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1px)
+  );
   animation: spinOrbit 3.6s linear infinite;
 }
 
@@ -118,8 +129,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(circle at 35% 30%, #e8f1f7, #8fb3c9 45%, #3d5f78 100%);
+  background: radial-gradient(circle at 35% 30%, #e8f1f7, #8fb3c9 45%, #3d5f78 100%);
   box-shadow:
     0 0 28px rgba(143, 179, 201, 0.45),
     0 0 60px rgba(143, 179, 201, 0.18);

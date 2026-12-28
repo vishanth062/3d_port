@@ -1,8 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { createEarthMaps } from '@/three/utils/createEarthTexture';
-import { getDeviceTier, textureSizeForTier } from '@/three/utils/performance';
+import { bakedMaps } from '@/three/utils/bakedTexture';
 
 interface OrbitalCoreProps {
   reducedMotion: boolean;
@@ -59,14 +58,14 @@ export function OrbitalCore({ reducedMotion }: OrbitalCoreProps) {
   const target = useRef({ x: 0, y: 0 });
   const emissiveMix = useRef(new THREE.Color());
 
-  const maps = useMemo(() => {
-    const size = Math.min(768, textureSizeForTier(getDeviceTier()));
-    return {
-      calm: createEarthMaps(size, 'ocean'),
-      volcanic: createEarthMaps(size, 'volcanic'),
-      ice: createEarthMaps(size, 'ice'),
-    };
-  }, []);
+  const maps = useMemo(
+    () => ({
+      calm: bakedMaps('earth-ocean', { priority: true }),
+      volcanic: bakedMaps('earth-volcanic'),
+      ice: bakedMaps('earth-ice'),
+    }),
+    [],
+  );
 
   const nodes = useMemo(
     () =>

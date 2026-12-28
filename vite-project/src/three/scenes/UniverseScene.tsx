@@ -1,6 +1,7 @@
-import { Suspense, useMemo } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { AdaptiveDpr, AdaptiveEvents, Preload } from '@react-three/drei';
+import { AdaptiveDpr, AdaptiveEvents } from '@react-three/drei';
+import { ShaderWarmup } from '@/three/components/ShaderWarmup';
 import { Starfield } from '@/three/objects/Starfield';
 import { OrbitalCore } from '@/three/objects/OrbitalCore';
 import { SpaceGrid } from '@/three/objects/SpaceGrid';
@@ -75,8 +76,6 @@ function SceneContents() {
           reducedMotion={reducedMotion}
         />
       ))}
-
-      <Preload all />
     </>
   );
 }
@@ -85,10 +84,17 @@ export function UniverseScene() {
   const tier = useMemo(() => getDeviceTier(), []);
   const dpr = useMemo(() => dprForTier(tier), [tier]);
   const antialias = tier !== 'low';
+  const [shadersReady, setShadersReady] = useState(false);
+  const handleShadersReady = useCallback(() => setShadersReady(true), []);
 
   return (
     <Canvas
       dpr={dpr}
+      frameloop={shadersReady ? 'always' : 'never'}
+      onCreated={({ gl }) => {
+        // Checking for errors waits for every shader to finish compiling.
+        gl.debug.checkShaderErrors = import.meta.env.DEV;
+      }}
       camera={{ position: [0.2, 1.9, 9.5], fov: 40, near: 0.1, far: 180 }}
       gl={{
         antialias,
@@ -103,6 +109,7 @@ export function UniverseScene() {
         <AdaptiveDpr pixelated />
         <AdaptiveEvents />
         <SceneContents />
+        <ShaderWarmup onReady={handleShadersReady} />
       </Suspense>
     </Canvas>
   );

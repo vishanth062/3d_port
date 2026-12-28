@@ -40,7 +40,7 @@ function AppShell() {
 
     const readyTimer = window.setTimeout(() => {
       setReady(true);
-    }, 900);
+    }, 400);
 
     return () => {
       const cic = (window as Window & { cancelIdleCallback?: (id: number) => void })

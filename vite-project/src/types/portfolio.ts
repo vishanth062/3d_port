@@ -81,6 +81,12 @@ export interface NoteEvent {
   string: number;
   fret: number;
   duration: number;
+  /** Empty when the tune names no chord. */
+  chord: string;
+}
+
+export interface StrumEvent {
+  time: number;
   chord: string;
 }
 
@@ -90,7 +96,7 @@ export interface SongCredit {
 }
 
 export interface Song {
-  /** Shown on the player; the real name is only in `credits`. */
+  /** Shown on the player; may hide the real name, which `credits` then reveals. */
   title: string;
   key: string;
   baseBpm: number;
@@ -98,6 +104,10 @@ export interface Song {
   /** Loop length in seconds at `baseBpm`. */
   length: number;
   notes: NoteEvent[];
+  /** When chords are strummed; without it they are strummed on every half bar. */
+  strums?: StrumEvent[];
+  /** Long notes get finger vibrato unless this is false, as for recordings. */
+  vibrato?: boolean;
   credits: SongCredit[];
 }
 
