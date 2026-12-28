@@ -1,18 +1,12 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
 interface SpacePropsProps {
   reducedMotion: boolean;
 }
 
-type PropKind =
-  | 'asteroid'
-  | 'satellite'
-  | 'station'
-  | 'crystal'
-  | 'antenna'
-  | 'cargo';
+type PropKind = 'asteroid' | 'satellite' | 'station' | 'crystal' | 'antenna' | 'cargo';
 
 interface PropItem {
   kind: PropKind;
@@ -119,15 +113,30 @@ export function SpaceProps({ reducedMotion }: SpacePropsProps) {
             <>
               <mesh>
                 <boxGeometry args={[0.8, 0.25, 0.25]} />
-                <meshBasicMaterial color={item.color} wireframe transparent opacity={0.55} />
+                <meshBasicMaterial
+                  color={item.color}
+                  wireframe
+                  transparent
+                  opacity={0.55}
+                />
               </mesh>
               <mesh>
                 <boxGeometry args={[0.25, 0.8, 0.25]} />
-                <meshBasicMaterial color={item.color} wireframe transparent opacity={0.55} />
+                <meshBasicMaterial
+                  color={item.color}
+                  wireframe
+                  transparent
+                  opacity={0.55}
+                />
               </mesh>
               <mesh>
                 <boxGeometry args={[0.25, 0.25, 0.8]} />
-                <meshBasicMaterial color={item.color} wireframe transparent opacity={0.55} />
+                <meshBasicMaterial
+                  color={item.color}
+                  wireframe
+                  transparent
+                  opacity={0.55}
+                />
               </mesh>
             </>
           )}

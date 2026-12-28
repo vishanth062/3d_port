@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { getDeviceTier } from '@/three/utils/performance';
 
 interface FloatingDebrisProps {
@@ -32,11 +32,7 @@ export function FloatingDebris({ reducedMotion }: FloatingDebrisProps) {
           Math.cos(seed * 1.3) * 3.2 + 1.2,
           z,
         ] as [number, number, number],
-        rotation: [
-          seed * 0.2,
-          seed * 0.35,
-          seed * 0.15,
-        ] as [number, number, number],
+        rotation: [seed * 0.2, seed * 0.35, seed * 0.15] as [number, number, number],
         scale: 0.35 + (i % 4) * 0.18,
         kind: i % 3,
         speed: 0.12 + (i % 5) * 0.03,
@@ -69,9 +65,7 @@ export function FloatingDebris({ reducedMotion }: FloatingDebrisProps) {
           {item.kind === 1 && <octahedronGeometry args={[0.75, 0]} />}
           {item.kind === 2 && <tetrahedronGeometry args={[0.85, 0]} />}
           <meshBasicMaterial
-            color={
-              ['#e7e5e4', '#fde68a', '#fdba74', '#c4b5fd', '#a5b4fc'][i % 5]
-            }
+            color={['#e7e5e4', '#fde68a', '#fdba74', '#c4b5fd', '#a5b4fc'][i % 5]}
             wireframe
             transparent
             opacity={0.28}
